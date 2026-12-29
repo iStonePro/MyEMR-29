@@ -2109,11 +2109,9 @@ body.modal-open {
 </style>
 <style id="mobile-auth-keyboard-caret-fix">
 @media(max-width:680px){
-  /* Mobile auth is anchored in document coordinates so Safari's stale fixed-viewport offset cannot desync touch hit testing. */
-  #authOverlay{position:absolute!important;left:0!important;right:0!important;top:var(--auth-doc-top,0px)!important;width:100%!important;height:var(--auth-doc-height,100dvh)!important;min-height:var(--auth-doc-height,100dvh)!important;max-height:none!important;box-sizing:border-box!important;align-items:safe center!important;justify-content:center!important;overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior:contain!important;padding:calc(env(safe-area-inset-top) + 18px) 18px calc(env(safe-area-inset-bottom) + 18px)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
-  #authOverlay .auth-card{position:relative!important;z-index:1!important;box-sizing:border-box!important;flex:0 0 auto!important;width:min(100%,520px)!important;max-height:none!important;overflow:visible!important;overscroll-behavior:auto!important;-webkit-overflow-scrolling:auto!important;margin:0 auto!important;pointer-events:auto!important}
+  #authOverlay{position:fixed!important;inset:auto 0 auto!important;top:var(--vvoffset,0px)!important;height:var(--vvh,100dvh)!important;min-height:0!important;max-height:none!important;overflow-y:auto!important;overscroll-behavior:contain!important;align-items:center!important;padding:calc(12px + env(safe-area-inset-top)) 18px calc(12px + env(safe-area-inset-bottom))!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+  #authOverlay .auth-card{flex:0 0 auto!important;width:min(100%,520px)!important;max-height:100%!important;overflow-y:auto!important;overscroll-behavior:contain!important;-webkit-overflow-scrolling:touch!important}
   #authOverlay .auth-input{box-sizing:border-box!important;min-height:54px!important;padding:12px 14px!important;font-size:16px!important;line-height:1.35!important;letter-spacing:normal!important;appearance:none!important;-webkit-appearance:none!important;transform:none!important}
-  #authOverlay .auth-btn{position:relative!important;z-index:2!important;min-height:50px!important;touch-action:manipulation!important;pointer-events:auto!important}
 }
 </style>
 <style id="encrypted-backup-preview-style">
@@ -3764,15 +3762,7 @@ function __authShow(section){
   if (shell && !__authIsUnlocked()) shell.style.display = 'none';
 
   __authClearErrors();
-  resetAuthFocusLayout();
   overlay.style.display = 'flex';
-  if (isMobile()) {
-    overlay.scrollTop = 0;
-    if (typeof syncVisualViewportCssVars === 'function') {
-      syncVisualViewportCssVars();
-      requestAnimationFrame(syncVisualViewportCssVars);
-    }
-  }
 
   // Mobile Safari can misplace the password caret when the document is position:fixed
   // while the software keyboard is changing the visual viewport. The locked app shell
@@ -3803,7 +3793,6 @@ function __authShow(section){
 }
 function __authHide(){
   const overlay = document.getElementById('authOverlay');
-  resetAuthFocusLayout();
   if (overlay) overlay.style.display = 'none';
   if (typeof unlockBodyScrollForModal === 'function') unlockBodyScrollForModal();
 }
@@ -4101,31 +4090,6 @@ function __bindAuthUIOnce(){
   const loginBtn = document.getElementById('authLoginBtn');
   const loginPwd = document.getElementById('authLoginPwd');
   const loginErr = document.getElementById('authLoginErr');
-  const authOverlay = document.getElementById('authOverlay');
-  if(authOverlay&&!authOverlay.dataset.keyboardLayoutBound){
-    authOverlay.dataset.keyboardLayoutBound='1';
-    authOverlay.addEventListener('focusin',event=>{
-      if(!event.target?.matches?.('.auth-input')) return;
-      if(__authFocusBlurTimer){clearTimeout(__authFocusBlurTimer);__authFocusBlurTimer=0;}
-      __authFocusLayoutActive=true;
-      const viewport=window.visualViewport;
-      __authViewportBaselineHeight=Math.round(viewport&&viewport.height>0?viewport.height:(window.innerHeight||document.documentElement.clientHeight||0));
-      requestAnimationFrame(syncVisualViewportCssVars);
-    });
-    authOverlay.addEventListener('focusout',event=>{
-      if(!event.target?.matches?.('.auth-input')) return;
-      if(__authFocusBlurTimer) clearTimeout(__authFocusBlurTimer);
-      // Keep the layout stable through the browser's synthesized tap/click after the input blurs.
-      __authFocusBlurTimer=setTimeout(()=>{
-        __authFocusBlurTimer=0;
-        if(document.activeElement?.closest?.('#authOverlay .auth-input')) return;
-        __authFocusLayoutActive=false;
-        __authViewportBaselineHeight=0;
-        syncVisualViewportCssVars();
-      },500);
-    });
-  }
-
   const setupBtn = document.getElementById('authSetupBtn');
   const newPwd = document.getElementById('authNewPwd');
   const newPwd2 = document.getElementById('authNewPwd2');
@@ -4508,68 +4472,31 @@ function isMobile() {
   return window.matchMedia && (window.matchMedia('(max-width: 680px)').matches || (window.matchMedia('(max-width: 900px)').matches && window.matchMedia('(pointer: coarse)').matches));
 }
 
-let __authViewportBaselineHeight = 0;
-let __authFocusLayoutActive = false;
-let __authFocusBlurTimer = 0;
-let __lastStableVisualHeight = 0;
-function getStableViewportMetrics(){
-  const viewport=window.visualViewport;
-  const layoutHeight=Math.round(window.innerHeight||document.documentElement.clientHeight||0);
-  const visualHeight=Math.round(viewport&&viewport.height>0?viewport.height:layoutHeight);
-  const rawOffsetTop=Math.round(viewport?(viewport.offsetTop||0):0);
-  const active=document.activeElement;
-  let textEntryActive=!!(active&&((active.matches&&active.matches('input:not([type="checkbox"]):not([type="radio"]),textarea'))||active.isContentEditable));
-  const authOverlay=document.getElementById('authOverlay');
-  if(active&&active.closest&&active.closest('#authOverlay')&&authOverlay?.style.display==='none') textEntryActive=false;
-  if(!textEntryActive) __lastStableVisualHeight=visualHeight;
-  const keyboardOpen=!!textEntryActive&&__lastStableVisualHeight>0&&visualHeight<__lastStableVisualHeight-120;
-  return {layoutHeight,visualHeight,height:keyboardOpen?visualHeight:layoutHeight,offsetTop:keyboardOpen?rawOffsetTop:0,keyboardOpen,textEntryActive};
-}
-function resetAuthFocusLayout(){
-  if(__authFocusBlurTimer){clearTimeout(__authFocusBlurTimer);__authFocusBlurTimer=0;}
-  __authFocusLayoutActive=false;
-  __authViewportBaselineHeight=0;
-  document.getElementById('authOverlay')?.classList.remove('auth-keyboard-active');
-}
 function syncVisualViewportCssVars() {
   const root=document.documentElement;
-  if(isMobile()){
-    const metrics=getStableViewportMetrics();
-    const viewport=window.visualViewport;
-    const visualHeight=Math.round(viewport&&viewport.height>0?viewport.height:(window.innerHeight||root.clientHeight||0));
-    const visualOffsetTop=Math.round(viewport?(viewport.offsetTop||0):0);
-    const overlay=document.getElementById('authOverlay');
-    const active=document.activeElement;
-    const authInput=!!(active&&active.closest&&active.closest('#authOverlay .auth-input')&&overlay?.style.display!=='none');
-    if(authInput&&!__authFocusLayoutActive){
-      __authFocusLayoutActive=true;
-      __authViewportBaselineHeight=visualHeight;
+  const viewport=window.visualViewport;
+  if(isMobile()&&viewport&&viewport.height>0){
+    const height = Math.round(viewport.height);
+    const offsetTop = Math.round(viewport.offsetTop || 0);
+    if (anyModalVisible() && __modalViewportSnapshot) {
+      // Ignore scroll-only viewport changes caused by page locking. Re-anchor
+      // only when the viewport height changes substantially (for example,
+      // when the on-screen keyboard opens or closes).
+      if (Math.abs(height - __modalViewportSnapshot.height) > 120) {
+        __modalViewportSnapshot = { height, offsetTop };
+      }
+      root.style.setProperty('--vvh', __modalViewportSnapshot.height + 'px');
+      root.style.setProperty('--vvoffset', __modalViewportSnapshot.offsetTop + 'px');
+      return;
     }
-    if(!__authFocusLayoutActive||overlay?.style.display==='none') __authViewportBaselineHeight=0;
-    const viewportHasKeyboard=__authFocusLayoutActive&&__authViewportBaselineHeight>0&&visualHeight<__authViewportBaselineHeight-120;
-    // Some mobile password suggestion bars cover the lower page without resizing VisualViewport.
-    // Reserve space only in that case; when the keyboard resizes the viewport, its height is already excluded.
-    const bottomReserve=__authFocusLayoutActive?(viewportHasKeyboard?56:Math.min(160,Math.max(0,visualHeight-260))):0;
-    const authHeight=Math.max(200,visualHeight-bottomReserve);
-    const scrollY=Math.round(window.scrollY||window.pageYOffset||0);
-    root.style.setProperty('--auth-doc-top',(scrollY+visualOffsetTop)+'px');
-    root.style.setProperty('--auth-doc-height',authHeight+'px');
-    if(overlay&&overlay.style.display!=='none') overlay.classList.toggle('auth-keyboard-active',__authFocusLayoutActive);
-    root.style.setProperty('--vvh',metrics.height+'px');
-    root.style.setProperty('--vvoffset',metrics.offsetTop+'px');
-    if(anyModalVisible()) __modalViewportSnapshot={height:metrics.height,offsetTop:metrics.offsetTop};
-  }else{
-    const overlay=document.getElementById('authOverlay');
-    overlay?.classList.remove('auth-keyboard-active');
+    root.style.setProperty('--vvh',height+'px');
+    root.style.setProperty('--vvoffset',offsetTop+'px');
+  } else {
     root.style.removeProperty('--vvh');
     root.style.removeProperty('--vvoffset');
-    root.style.removeProperty('--auth-doc-top');
-    root.style.removeProperty('--auth-doc-height');
-    __authViewportBaselineHeight=0;
-    __authFocusLayoutActive=false;
-    __lastStableVisualHeight=0;
   }
 }
+
 function focusInlineRenameInput(input) {
   if(!input) return;
   try { input.focus({preventScroll:true}); } catch(_) { input.focus(); }
@@ -4595,14 +4522,6 @@ if(window.visualViewport){
   window.visualViewport.addEventListener('resize',syncVisualViewportCssVars);
   window.visualViewport.addEventListener('scroll',syncVisualViewportCssVars);
 }
-window.addEventListener('resize',syncVisualViewportCssVars,{passive:true});
-window.addEventListener('scroll',syncVisualViewportCssVars,{passive:true});
-document.addEventListener('focusout',event=>{
-  if(event.target&&event.target.matches&&event.target.matches('#authOverlay .auth-input')){
-    setTimeout(syncVisualViewportCssVars,80);
-    setTimeout(syncVisualViewportCssVars,260);
-  }
-});
 
 function updateTopbarHeight() {
   if (!isMobile()) { document.documentElement.style.removeProperty('--topbar-h'); return; }
